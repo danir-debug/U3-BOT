@@ -437,7 +437,9 @@ protected:
         g_bot.autoBotHoldTicks = 0;
         if (!g_bot.autoBotTest && g_bot.autoBotHolding) {
             g_bot.autoBotHolding = false;
-            GJBaseGameLayer::handleButton(false, 1, true);
+            if (auto gameLayer = GJBaseGameLayer::get()) {
+                gameLayer->handleButton(false, 1, true);
+            }
         }
         refreshUI();
         Notification::create(
@@ -567,30 +569,28 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
         return id == 35 || id == 84 || id == 141 || id == 1022 || id == 1332 || id == 1704 || id == 1751;
     }
 
-    void triggerShortTap(int holdTicks, int cooldownTicks) {
-        if (!g_bot.autoBotHolding && g_bot.autoBotCooldown == 0) {
-            g_bot.autoBotHolding = true;
-            g_bot.autoBotHoldTicks = holdTicks;
-            g_bot.autoBotCooldown = cooldownTicks;
-            GJBaseGameLayer::handleButton(true, 1, true);
+    void setHoldState(bool down, int holdTicks = 0, int cooldownTicks = 0) {
+        if (down) {
+            if (!g_bot.autoBotHolding && g_bot.autoBotCooldown == 0) {
+                g_bot.autoBotHolding = true;
+                g_bot.autoBotHoldTicks = holdTicks;
+                g_bot.autoBotCooldown = cooldownTicks;
+                GJBaseGameLayer::handleButton(true, 1, true);
+            }
+        } else {
+            if (g_bot.autoBotHolding) {
+                g_bot.autoBotHolding = false;
+                g_bot.autoBotHoldTicks = 0;
+                GJBaseGameLayer::handleButton(false, 1, true);
+            }
         }
     }
 
-    // Более точный авто-пилот для теста: учитывает землю, скорость игрока и дистанцию до шипов/ступеней/сфер
     void runAutoBotStep() {
         if (!g_bot.autoBotTest || g_bot.mode == BotState::PLAY) return;
 
         if (g_bot.autoBotCooldown > 0) {
             g_bot.autoBotCooldown--;
-        }
-
-        if (g_bot.autoBotHolding) {
-            if (g_bot.autoBotHoldTicks > 0) {
-                g_bot.autoBotHoldTicks--;
-            } else {
-                g_bot.autoBotHolding = false;
-                GJBaseGameLayer::handleButton(false, 1, true);
-            }
         }
 
         auto player = this->m_player1;
@@ -601,8 +601,71 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
         bool onGround = player->m_isOnGround;
         float speedScale = std::clamp(player->m_playerSpeed, 0.7f, 1.6f);
 
-        float jumpLookMin = 12.f * speedScale;
-        float jumpLookMax = 44.f * speedScale;
+        bool isShip = player->m_isShip;
+        bool isBird = player->m_isBird;
+        bool isDart = player->m_isDart;
+
+        // Для корабля / волны / НЛО — регулируем удержание по высоте и близости препятствий
+        if (isShip || isDart) {
+            bool dangerAbove = false;
+            bool dangerBelow = false;
+            bool obstacleAhead = false;
+
+            for (unsigned int i = 0; i < this->m_objects->count(); ++i) {
+                auto obj = static_cast<GameObject*>(this->m_objects->objectAtIndex(i));
+                if (!obj) continue;
+
+                float ox = obj->getPositionX();
+                float dx = ox - px;
+                if (dx < -10.f || dx > 75.f * speedScale) continue;
+
+                float oy = obj->getPositionY();
+                float dy = oy - py;
+
+                if (obj->m_objectType == GameObjectType::Hazard && std::abs(dy) < 34.f) {
+                    obstacleAhead = true;
+                    if (dy < 0.f) dangerBelow = true;
+                    else dangerAbove = true;
+                } else if (obj->m_objectType == GameObjectType::Solid && dx < 45.f * speedScale && std::abs(dy) < 28.f) {
+                    obstacleAhead = true;
+                    if (dy < 0.f) dangerBelow = true;
+                    else dangerAbove = true;
+                }
+            }
+
+            if (dangerBelow && !dangerAbove) {
+                setHoldState(true, 3, 1);
+            } else if (dangerAbove && !dangerBelow) {
+                setHoldState(false);
+            } else if (!obstacleAhead) {
+                // Мягкое выравнивание к средней высоте коридора
+                if (py < 95.f) {
+                    setHoldState(true, 2, 2);
+                } else if (py > 165.f) {
+                    setHoldState(false);
+                }
+            }
+
+            if (g_bot.autoBotHolding && g_bot.autoBotHoldTicks > 0) {
+                g_bot.autoBotHoldTicks--;
+                if (g_bot.autoBotHoldTicks == 0) {
+                    setHoldState(false);
+                }
+            }
+            return;
+        }
+
+        // Отработка таймера короткого тапа для куба / шара / НЛО / робота
+        if (g_bot.autoBotHolding) {
+            if (g_bot.autoBotHoldTicks > 0) {
+                g_bot.autoBotHoldTicks--;
+            } else {
+                setHoldState(false);
+            }
+        }
+
+        float jumpMin = 10.f * speedScale;
+        float jumpMax = 46.f * speedScale;
 
         for (unsigned int i = 0; i < this->m_objects->count(); ++i) {
             auto obj = static_cast<GameObject*>(this->m_objects->objectAtIndex(i));
@@ -610,33 +673,42 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
 
             float ox = obj->getPositionX();
             float dx = ox - px;
-            if (dx < -12.f || dx > 75.f) continue;
+            if (dx < -12.f || dx > 80.f) continue;
 
             float oy = obj->getPositionY();
             float dy = std::abs(oy - py);
 
-            // Сферы: жмем только когда рядом по X/Y и не на самой земле
+            // Сферы: жмем только в воздухе рядом со сферой
             if (isOrbObjectId(obj->m_objectID)) {
-                if (!onGround && dx > -8.f && dx < 28.f * speedScale && dy < 32.f) {
-                    triggerShortTap(2, 6);
+                if (!onGround && dx > -6.f && dx < 28.f * speedScale && dy < 32.f) {
+                    setHoldState(true, 2, 7);
                     break;
                 }
                 continue;
             }
 
-            // Прыжок через шипы / пилы / блоки — только когда игрок на земле и объект в оптимальной точке
+            // Для НЛО можно подпрыгивать и в воздухе с паузой
+            if (isBird) {
+                if (dx >= jumpMin && dx <= jumpMax && dy < 34.f) {
+                    setHoldState(true, 2, 10);
+                    break;
+                }
+                continue;
+            }
+
+            // Куб / шар / робот: прыжок/переворот только на земле
             if (!onGround) continue;
 
             if (obj->m_objectType == GameObjectType::Hazard &&
-                dx >= jumpLookMin && dx <= jumpLookMax && dy < 28.f) {
-                triggerShortTap(2, 8);
+                dx >= jumpMin && dx <= jumpMax && dy < 28.f) {
+                setHoldState(true, 2, 8);
                 break;
             }
 
             if (obj->m_objectType == GameObjectType::Solid &&
-                dx >= jumpLookMin && dx <= jumpLookMax &&
-                oy > py - 4.f && oy < py + 28.f) {
-                triggerShortTap(2, 8);
+                dx >= jumpMin && dx <= jumpMax &&
+                oy > py - 4.f && oy < py + 30.f) {
+                setHoldState(true, 2, 8);
                 break;
             }
         }
