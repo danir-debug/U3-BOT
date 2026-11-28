@@ -558,6 +558,10 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
         }
     }
 
+    static bool isOrbObjectId(int id) {
+        return id == 35 || id == 84 || id == 141 || id == 1022 || id == 1332 || id == 1704 || id == 1751;
+    }
+
     // Простой эвристический авто-пилот для теста: смотрит на объекты впереди по X и Y
     void runAutoBotStep() {
         if (!g_bot.autoBotTest || g_bot.mode == BotState::PLAY) return;
@@ -592,18 +596,11 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
                     break;
                 }
 
-                // Сферы (Yellow / Blue / Pink / Green / Dash) на пути игрока
+                // Батуты и сферы по ID объекта
                 if (obj->m_objectType == GameObjectType::YellowJumpPad ||
                     obj->m_objectType == GameObjectType::PinkJumpPad ||
                     obj->m_objectType == GameObjectType::RedJumpPad ||
-                    obj->m_objectType == GameObjectType::YellowJumpOrb ||
-                    obj->m_objectType == GameObjectType::PinkJumpOrb ||
-                    obj->m_objectType == GameObjectType::RedJumpOrb ||
-                    obj->m_objectType == GameObjectType::BlueJumpPad ||
-                    obj->m_objectType == GameObjectType::BlueJumpOrb ||
-                    obj->m_objectType == GameObjectType::GreenJumpOrb ||
-                    obj->m_objectType == GameObjectType::DashOrb ||
-                    obj->m_objectType == GameObjectType::GravityDashOrb) {
+                    isOrbObjectId(obj->m_objectID)) {
                     if (dx > -6.f && dx < 42.f && dy < 44.f) {
                         shouldPress = true;
                         break;
@@ -705,4 +702,3 @@ class $modify(MyPlayLayer, PlayLayer) {
         PlayLayer::onQuit();
     }
 };
-)
