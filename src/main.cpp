@@ -23,6 +23,8 @@ struct MacroAction {
 struct BotState {
     enum Mode { OFF, RECORD, PLAY } mode = OFF;
     int currentFrame = 0;
+    int attemptStartFrame = 0;
+    size_t attemptStartActionIndex = 0;
     std::vector<MacroAction> actions;
     size_t playbackIndex = 0;
 
@@ -145,8 +147,17 @@ protected:
     CCLabelBMFont* m_actsCount = nullptr;
     CCLabelBMFont* m_speedVal = nullptr;
     CCLabelBMFont* m_fpsVal = nullptr;
-    CCLabelBMFont* m_safeVal = nullptr;
-    CCLabelBMFont* m_relVal = nullptr;
+    ButtonSprite* m_safeBtnSpr = nullptr;
+    ButtonSprite* m_relBtnSpr = nullptr;
+
+    void syncToggleSprites() {
+        if (m_safeBtnSpr) {
+            m_safeBtnSpr->setString(g_bot.safeRec ? "Safe: ON" : "Safe: OFF");
+        }
+        if (m_relBtnSpr) {
+            m_relBtnSpr->setString(g_bot.autoRelease ? "Rel: ON" : "Rel: OFF");
+        }
+    }
 
     bool setup() {
         this->setTitle("U2 BOT");
@@ -231,56 +242,54 @@ protected:
         auto spdLbl = CCLabelBMFont::create("Speedhack", "chatFont.fnt");
         spdLbl->setScale(0.60f);
         spdLbl->setAnchorPoint({0.f, 0.5f});
-        spdLbl->setPosition({12.f, colH * 0.68f});
+        spdLbl->setPosition({12.f, colH * 0.72f});
         rightCard->addChild(spdLbl);
 
         m_speedVal = CCLabelBMFont::create("", "goldFont.fnt");
         m_speedVal->setScale(0.44f);
-        m_speedVal->setPosition({colW * 0.67f, colH * 0.68f});
+        m_speedVal->setPosition({colW * 0.67f, colH * 0.72f});
         rightCard->addChild(m_speedVal);
 
-        mkBtn(rightMenu, "-", {colW * 0.54f, colH * 0.68f}, 0.44f, menu_selector(U2BotPopup::onSpeedDown));
-        mkBtn(rightMenu, "+", {colW * 0.82f, colH * 0.68f}, 0.44f, menu_selector(U2BotPopup::onSpeedUp));
+        mkBtn(rightMenu, "-", {colW * 0.54f, colH * 0.72f}, 0.44f, menu_selector(U2BotPopup::onSpeedDown));
+        mkBtn(rightMenu, "+", {colW * 0.82f, colH * 0.72f}, 0.44f, menu_selector(U2BotPopup::onSpeedUp));
 
         // FPS
         auto fpsLbl = CCLabelBMFont::create("FPS Cap", "chatFont.fnt");
         fpsLbl->setScale(0.60f);
         fpsLbl->setAnchorPoint({0.f, 0.5f});
-        fpsLbl->setPosition({12.f, colH * 0.48f});
+        fpsLbl->setPosition({12.f, colH * 0.52f});
         rightCard->addChild(fpsLbl);
 
         m_fpsVal = CCLabelBMFont::create("", "goldFont.fnt");
         m_fpsVal->setScale(0.44f);
-        m_fpsVal->setPosition({colW * 0.67f, colH * 0.48f});
+        m_fpsVal->setPosition({colW * 0.67f, colH * 0.52f});
         rightCard->addChild(m_fpsVal);
 
-        mkBtn(rightMenu, "-", {colW * 0.54f, colH * 0.48f}, 0.44f, menu_selector(U2BotPopup::onFpsDown));
-        mkBtn(rightMenu, "+", {colW * 0.82f, colH * 0.48f}, 0.44f, menu_selector(U2BotPopup::onFpsUp));
+        mkBtn(rightMenu, "-", {colW * 0.54f, colH * 0.52f}, 0.44f, menu_selector(U2BotPopup::onFpsDown));
+        mkBtn(rightMenu, "+", {colW * 0.82f, colH * 0.52f}, 0.44f, menu_selector(U2BotPopup::onFpsUp));
 
-        // Safe Rec (при запуске макроса прохождение уровня не засчитывается)
-        auto safeLbl = CCLabelBMFont::create("Safe Rec", "chatFont.fnt");
-        safeLbl->setScale(0.60f);
-        safeLbl->setAnchorPoint({0.f, 0.5f});
-        safeLbl->setPosition({12.f, colH * 0.29f});
-        rightCard->addChild(safeLbl);
-
-        m_safeVal = CCLabelBMFont::create("", "goldFont.fnt");
-        m_safeVal->setScale(0.44f);
-        auto safeBtn = CCMenuItemSpriteExtra::create(m_safeVal, this, menu_selector(U2BotPopup::onToggleSafeRec));
-        safeBtn->setPosition({colW * 0.72f, colH * 0.29f});
+        // Кнопка Safe Rec
+        m_safeBtnSpr = ButtonSprite::create(
+            g_bot.safeRec ? "Safe: ON" : "Safe: OFF",
+            "goldFont.fnt",
+            "GJ_button_01.png",
+            0.8f
+        );
+        m_safeBtnSpr->setScale(0.46f);
+        auto safeBtn = CCMenuItemSpriteExtra::create(m_safeBtnSpr, this, menu_selector(U2BotPopup::onToggleSafeRec));
+        safeBtn->setPosition({colW * 0.28f, colH * 0.24f});
         rightMenu->addChild(safeBtn);
 
-        // Auto Release
-        auto relLbl = CCLabelBMFont::create("Auto Release", "chatFont.fnt");
-        relLbl->setScale(0.60f);
-        relLbl->setAnchorPoint({0.f, 0.5f});
-        relLbl->setPosition({12.f, colH * 0.13f});
-        rightCard->addChild(relLbl);
-
-        m_relVal = CCLabelBMFont::create("", "goldFont.fnt");
-        m_relVal->setScale(0.44f);
-        auto relBtn = CCMenuItemSpriteExtra::create(m_relVal, this, menu_selector(U2BotPopup::onToggleAutoRelease));
-        relBtn->setPosition({colW * 0.72f, colH * 0.13f});
+        // Кнопка Auto Release
+        m_relBtnSpr = ButtonSprite::create(
+            g_bot.autoRelease ? "Rel: ON" : "Rel: OFF",
+            "goldFont.fnt",
+            "GJ_button_01.png",
+            0.8f
+        );
+        m_relBtnSpr->setScale(0.46f);
+        auto relBtn = CCMenuItemSpriteExtra::create(m_relBtnSpr, this, menu_selector(U2BotPopup::onToggleAutoRelease));
+        relBtn->setPosition({colW * 0.72f, colH * 0.24f});
         rightMenu->addChild(relBtn);
 
         refreshUI();
@@ -309,17 +318,14 @@ protected:
         if (m_fpsVal) {
             m_fpsVal->setString(std::to_string(g_bot.targetFps).c_str());
         }
-        if (m_safeVal) {
-            m_safeVal->setString(g_bot.safeRec ? "ON" : "OFF");
-        }
-        if (m_relVal) {
-            m_relVal->setString(g_bot.autoRelease ? "ON" : "OFF");
-        }
+        syncToggleSprites();
     }
 
     void onRecord(CCObject*) {
         g_bot.actions.clear();
         g_bot.currentFrame = 0;
+        g_bot.attemptStartFrame = 0;
+        g_bot.attemptStartActionIndex = 0;
         g_bot.triggeredSafeBlock = false;
         g_bot.mode = BotState::RECORD;
         applySpeedhackState();
@@ -330,6 +336,8 @@ protected:
     void onPlay(CCObject*) {
         g_bot.playbackIndex = 0;
         g_bot.currentFrame = 0;
+        g_bot.attemptStartFrame = 0;
+        g_bot.attemptStartActionIndex = 0;
         g_bot.triggeredSafeBlock = false;
         g_bot.mode = BotState::PLAY;
         applySpeedhackState();
@@ -349,6 +357,8 @@ protected:
         g_bot.actions.clear();
         g_bot.currentFrame = 0;
         g_bot.playbackIndex = 0;
+        g_bot.attemptStartFrame = 0;
+        g_bot.attemptStartActionIndex = 0;
         g_bot.triggeredSafeBlock = false;
         g_bot.mode = BotState::OFF;
         g_bot.speedhackActive = false;
@@ -571,8 +581,26 @@ class $modify(MyPlayLayer, PlayLayer) {
             GJBaseGameLayer::handleButton(false, 1, false);
         }
 
+        // Если при записи активен Practice Mode и произошёл рестарт после смерти —
+        // отбрасываем действия с текущей неудачной попытки и откатываем кадр старта попытки
+        if (g_bot.mode == BotState::RECORD && this->m_isPracticeMode && g_bot.currentFrame > 0) {
+            if (g_bot.attemptStartActionIndex <= g_bot.actions.size()) {
+                g_bot.actions.resize(g_bot.attemptStartActionIndex);
+            }
+            g_bot.currentFrame = g_bot.attemptStartFrame;
+        } else {
+            g_bot.currentFrame = 0;
+            g_bot.attemptStartFrame = 0;
+            g_bot.attemptStartActionIndex = 0;
+        }
+
         PlayLayer::resetLevel();
-        g_bot.currentFrame = 0;
+
+        if (g_bot.mode == BotState::RECORD) {
+            g_bot.attemptStartFrame = g_bot.currentFrame;
+            g_bot.attemptStartActionIndex = g_bot.actions.size();
+        }
+
         g_bot.playbackIndex = 0;
         g_bot.triggeredSafeBlock = false;
         applySpeedhackState();
