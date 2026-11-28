@@ -1,0 +1,12 @@
+{
+	"geode": "5.11.2",
+	"gd": {
+		"win": "2.2081",
+		"android": "2.2081"
+	},
+	"version": "v1.0.0",
+	"id": "langit.u2_bot",
+	"name": "U2 BOT",
+	"developer": "LANGIT",
+	"description": "Macro bot for Geometry Dash with a draggable floating button, record/play, and JSON save/load."
+}
