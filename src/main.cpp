@@ -156,7 +156,7 @@ protected:
 public:
     static U2BotPopup* create() {
         auto ret = new U2BotPopup();
-        if (ret && ret->initAnchored(280.f, 180.f)) {
+        if (ret && ret->init(280.f, 180.f)) {
             ret->autorelease();
             return ret;
         }
@@ -246,7 +246,7 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
     }
 
-    void processCommands(float dt) {
+    void processCommands(float dt, bool isHalfTick, bool isLastTick) {
         if (g_bot.mode == BotState::PLAY) {
             while (g_bot.playbackIndex < g_bot.actions.size() &&
                    g_bot.actions[g_bot.playbackIndex].frame <= g_bot.currentFrame) {
@@ -257,7 +257,7 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
             }
         }
 
-        GJBaseGameLayer::processCommands(dt);
+        GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
 
         if (g_bot.mode != BotState::OFF) {
             g_bot.currentFrame++;
