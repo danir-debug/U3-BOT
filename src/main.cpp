@@ -23,8 +23,6 @@ struct MacroAction {
 struct BotState {
     enum Mode { OFF, RECORD, PLAY } mode = OFF;
     int currentFrame = 0;
-    int attemptStartFrame = 0;
-    size_t attemptStartActionIndex = 0;
     std::vector<MacroAction> actions;
     size_t playbackIndex = 0;
 
@@ -37,6 +35,11 @@ struct BotState {
     bool safeRec = true;
     bool autoRelease = true;
     bool triggeredSafeBlock = false;
+
+    // Auto-Bot (test): самостоятельное прохождение уровня
+    bool autoBotTest = false;
+    bool autoBotHolding = false;
+    int autoBotCooldown = 0;
 } g_bot;
 
 // --- ПРИМЕНЕНИЕ СПИДХАКА И FPS ---
@@ -149,6 +152,7 @@ protected:
     CCLabelBMFont* m_fpsVal = nullptr;
     ButtonSprite* m_safeBtnSpr = nullptr;
     ButtonSprite* m_relBtnSpr = nullptr;
+    ButtonSprite* m_autoBotBtnSpr = nullptr;
 
     void syncToggleSprites() {
         if (m_safeBtnSpr) {
@@ -156,6 +160,9 @@ protected:
         }
         if (m_relBtnSpr) {
             m_relBtnSpr->setString(g_bot.autoRelease ? "Rel: ON" : "Rel: OFF");
+        }
+        if (m_autoBotBtnSpr) {
+            m_autoBotBtnSpr->setString(g_bot.autoBotTest ? "Auto-Bot (test): ON" : "Auto-Bot (test): OFF");
         }
     }
 
@@ -240,57 +247,68 @@ protected:
 
         // Speedhack
         auto spdLbl = CCLabelBMFont::create("Speedhack", "chatFont.fnt");
-        spdLbl->setScale(0.60f);
+        spdLbl->setScale(0.58f);
         spdLbl->setAnchorPoint({0.f, 0.5f});
-        spdLbl->setPosition({12.f, colH * 0.72f});
+        spdLbl->setPosition({12.f, colH * 0.75f});
         rightCard->addChild(spdLbl);
 
         m_speedVal = CCLabelBMFont::create("", "goldFont.fnt");
-        m_speedVal->setScale(0.44f);
-        m_speedVal->setPosition({colW * 0.67f, colH * 0.72f});
+        m_speedVal->setScale(0.42f);
+        m_speedVal->setPosition({colW * 0.67f, colH * 0.75f});
         rightCard->addChild(m_speedVal);
 
-        mkBtn(rightMenu, "-", {colW * 0.54f, colH * 0.72f}, 0.44f, menu_selector(U2BotPopup::onSpeedDown));
-        mkBtn(rightMenu, "+", {colW * 0.82f, colH * 0.72f}, 0.44f, menu_selector(U2BotPopup::onSpeedUp));
+        mkBtn(rightMenu, "-", {colW * 0.54f, colH * 0.75f}, 0.42f, menu_selector(U2BotPopup::onSpeedDown));
+        mkBtn(rightMenu, "+", {colW * 0.82f, colH * 0.75f}, 0.42f, menu_selector(U2BotPopup::onSpeedUp));
 
         // FPS
         auto fpsLbl = CCLabelBMFont::create("FPS Cap", "chatFont.fnt");
-        fpsLbl->setScale(0.60f);
+        fpsLbl->setScale(0.58f);
         fpsLbl->setAnchorPoint({0.f, 0.5f});
-        fpsLbl->setPosition({12.f, colH * 0.52f});
+        fpsLbl->setPosition({12.f, colH * 0.57f});
         rightCard->addChild(fpsLbl);
 
         m_fpsVal = CCLabelBMFont::create("", "goldFont.fnt");
-        m_fpsVal->setScale(0.44f);
-        m_fpsVal->setPosition({colW * 0.67f, colH * 0.52f});
+        m_fpsVal->setScale(0.42f);
+        m_fpsVal->setPosition({colW * 0.67f, colH * 0.57f});
         rightCard->addChild(m_fpsVal);
 
-        mkBtn(rightMenu, "-", {colW * 0.54f, colH * 0.52f}, 0.44f, menu_selector(U2BotPopup::onFpsDown));
-        mkBtn(rightMenu, "+", {colW * 0.82f, colH * 0.52f}, 0.44f, menu_selector(U2BotPopup::onFpsUp));
+        mkBtn(rightMenu, "-", {colW * 0.54f, colH * 0.57f}, 0.42f, menu_selector(U2BotPopup::onFpsDown));
+        mkBtn(rightMenu, "+", {colW * 0.82f, colH * 0.57f}, 0.42f, menu_selector(U2BotPopup::onFpsUp));
 
-        // Кнопка Safe Rec
+        // Safe Rec & Auto Release
         m_safeBtnSpr = ButtonSprite::create(
             g_bot.safeRec ? "Safe: ON" : "Safe: OFF",
             "goldFont.fnt",
             "GJ_button_01.png",
             0.8f
         );
-        m_safeBtnSpr->setScale(0.46f);
+        m_safeBtnSpr->setScale(0.42f);
         auto safeBtn = CCMenuItemSpriteExtra::create(m_safeBtnSpr, this, menu_selector(U2BotPopup::onToggleSafeRec));
-        safeBtn->setPosition({colW * 0.28f, colH * 0.24f});
+        safeBtn->setPosition({colW * 0.27f, colH * 0.36f});
         rightMenu->addChild(safeBtn);
 
-        // Кнопка Auto Release
         m_relBtnSpr = ButtonSprite::create(
             g_bot.autoRelease ? "Rel: ON" : "Rel: OFF",
             "goldFont.fnt",
             "GJ_button_01.png",
             0.8f
         );
-        m_relBtnSpr->setScale(0.46f);
+        m_relBtnSpr->setScale(0.42f);
         auto relBtn = CCMenuItemSpriteExtra::create(m_relBtnSpr, this, menu_selector(U2BotPopup::onToggleAutoRelease));
-        relBtn->setPosition({colW * 0.72f, colH * 0.24f});
+        relBtn->setPosition({colW * 0.73f, colH * 0.36f});
         rightMenu->addChild(relBtn);
+
+        // Auto-Bot (test)
+        m_autoBotBtnSpr = ButtonSprite::create(
+            g_bot.autoBotTest ? "Auto-Bot (test): ON" : "Auto-Bot (test): OFF",
+            "goldFont.fnt",
+            "GJ_button_01.png",
+            0.8f
+        );
+        m_autoBotBtnSpr->setScale(0.42f);
+        auto autoBotBtn = CCMenuItemSpriteExtra::create(m_autoBotBtnSpr, this, menu_selector(U2BotPopup::onToggleAutoBot));
+        autoBotBtn->setPosition({colW * 0.50f, colH * 0.15f});
+        rightMenu->addChild(autoBotBtn);
 
         refreshUI();
         return true;
@@ -324,8 +342,6 @@ protected:
     void onRecord(CCObject*) {
         g_bot.actions.clear();
         g_bot.currentFrame = 0;
-        g_bot.attemptStartFrame = 0;
-        g_bot.attemptStartActionIndex = 0;
         g_bot.triggeredSafeBlock = false;
         g_bot.mode = BotState::RECORD;
         applySpeedhackState();
@@ -336,8 +352,6 @@ protected:
     void onPlay(CCObject*) {
         g_bot.playbackIndex = 0;
         g_bot.currentFrame = 0;
-        g_bot.attemptStartFrame = 0;
-        g_bot.attemptStartActionIndex = 0;
         g_bot.triggeredSafeBlock = false;
         g_bot.mode = BotState::PLAY;
         applySpeedhackState();
@@ -348,6 +362,7 @@ protected:
     void onStop(CCObject*) {
         g_bot.mode = BotState::OFF;
         g_bot.speedhackActive = false;
+        g_bot.autoBotHolding = false;
         applySpeedhackState();
         refreshUI();
         Notification::create("U2 BOT: Остановлено", NotificationIcon::Info)->show();
@@ -357,11 +372,10 @@ protected:
         g_bot.actions.clear();
         g_bot.currentFrame = 0;
         g_bot.playbackIndex = 0;
-        g_bot.attemptStartFrame = 0;
-        g_bot.attemptStartActionIndex = 0;
         g_bot.triggeredSafeBlock = false;
         g_bot.mode = BotState::OFF;
         g_bot.speedhackActive = false;
+        g_bot.autoBotHolding = false;
         applySpeedhackState();
         refreshUI();
         Notification::create("U2 BOT: Очищено", NotificationIcon::Info)->show();
@@ -414,6 +428,19 @@ protected:
         refreshUI();
     }
 
+    void onToggleAutoBot(CCObject*) {
+        g_bot.autoBotTest = !g_bot.autoBotTest;
+        g_bot.autoBotCooldown = 0;
+        if (!g_bot.autoBotTest && g_bot.autoBotHolding) {
+            g_bot.autoBotHolding = false;
+        }
+        refreshUI();
+        Notification::create(
+            g_bot.autoBotTest ? "Auto-Bot (test): ВКЛ" : "Auto-Bot (test): ВЫКЛ",
+            NotificationIcon::Info
+        )->show();
+    }
+
 public:
     static U2BotPopup* create() {
         auto ret = new U2BotPopup();
@@ -458,7 +485,7 @@ class $modify(MyPauseLayer, PauseLayer) {
     }
 };
 
-// --- ХУКИ НА ИГРУ + РАБОЧАЯ КНОПКА ЧАСОВ ПРИ ЗАПИСИ ---
+// --- ХУКИ НА ИГРУ + РАБОЧАЯ КНОПКА ЧАСОВ ПРИ ЗАПИСИ + AUTO-BOT (TEST) ---
 
 class $modify(MyGameLayer, GJBaseGameLayer) {
     struct Fields {
@@ -486,7 +513,6 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
         );
         btn->setPosition({22.f, 22.f});
 
-        // Отдельное компактное меню с фиксированным размером, чтобы тач на Android ловился стабильно
         auto menu = CCMenu::createWithArray(CCArray::createWithObject(btn));
         menu->setContentSize({44.f, 44.f});
         menu->ignoreAnchorPointForPosition(false);
@@ -532,6 +558,77 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
         }
     }
 
+    // Простой эвристический авто-пилот для теста: смотрит на объекты впереди по X и Y
+    void runAutoBotStep() {
+        if (!g_bot.autoBotTest || g_bot.mode == BotState::PLAY) return;
+
+        if (g_bot.autoBotCooldown > 0) {
+            g_bot.autoBotCooldown--;
+        }
+
+        auto player = this->m_player1;
+        if (!player) return;
+
+        float px = player->getPositionX();
+        float py = player->getPositionY();
+
+        bool shouldPress = false;
+
+        if (this->m_objects) {
+            for (unsigned int i = 0; i < this->m_objects->count(); ++i) {
+                auto obj = static_cast<GameObject*>(this->m_objects->objectAtIndex(i));
+                if (!obj) continue;
+
+                float ox = obj->getPositionX();
+                float dx = ox - px;
+                if (dx < -10.f || dx > 95.f) continue;
+
+                float oy = obj->getPositionY();
+                float dy = std::abs(oy - py);
+
+                // Шипы / пилы / опасные объекты близко впереди на уровне игрока
+                if (obj->m_objectType == GameObjectType::Hazard && dx > 5.f && dx < 62.f && dy < 38.f) {
+                    shouldPress = true;
+                    break;
+                }
+
+                // Сферы (Yellow / Blue / Pink / Green / Dash) на пути игрока
+                if (obj->m_objectType == GameObjectType::YellowJumpPad ||
+                    obj->m_objectType == GameObjectType::PinkJumpPad ||
+                    obj->m_objectType == GameObjectType::RedJumpPad ||
+                    obj->m_objectType == GameObjectType::YellowJumpOrb ||
+                    obj->m_objectType == GameObjectType::PinkJumpOrb ||
+                    obj->m_objectType == GameObjectType::RedJumpOrb ||
+                    obj->m_objectType == GameObjectType::BlueJumpPad ||
+                    obj->m_objectType == GameObjectType::BlueJumpOrb ||
+                    obj->m_objectType == GameObjectType::GreenJumpOrb ||
+                    obj->m_objectType == GameObjectType::DashOrb ||
+                    obj->m_objectType == GameObjectType::GravityDashOrb) {
+                    if (dx > -6.f && dx < 42.f && dy < 44.f) {
+                        shouldPress = true;
+                        break;
+                    }
+                }
+
+                // Высокие блоки/ступени впереди, требующие прыжка
+                if (obj->m_objectType == GameObjectType::Solid && dx > 8.f && dx < 54.f &&
+                    oy > py - 8.f && oy < py + 34.f) {
+                    shouldPress = true;
+                    break;
+                }
+            }
+        }
+
+        if (shouldPress && !g_bot.autoBotHolding && g_bot.autoBotCooldown == 0) {
+            g_bot.autoBotHolding = true;
+            g_bot.autoBotCooldown = 4;
+            GJBaseGameLayer::handleButton(true, 1, true);
+        } else if (!shouldPress && g_bot.autoBotHolding) {
+            g_bot.autoBotHolding = false;
+            GJBaseGameLayer::handleButton(false, 1, true);
+        }
+    }
+
     void handleButton(bool down, int button, bool isPlayer1) {
         if (g_bot.mode == BotState::RECORD) {
             g_bot.actions.push_back({g_bot.currentFrame, down, button, isPlayer1});
@@ -542,6 +639,10 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
         syncClockButton();
         applySpeedhackState();
+
+        if (g_bot.autoBotTest && g_bot.mode != BotState::PLAY) {
+            runAutoBotStep();
+        }
 
         if (g_bot.mode == BotState::PLAY) {
             while (g_bot.playbackIndex < g_bot.actions.size() &&
@@ -562,6 +663,11 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
 };
 
 class $modify(MyPlayLayer, PlayLayer) {
+    // Не реагируем на смерть бота: не сбрасываем и не прерываем запись/состояние
+    void destroyPlayer(PlayerObject* p0, GameObject* p1) {
+        PlayLayer::destroyPlayer(p0, p1);
+    }
+
     // При включённом Safe Rec во время запуска макроса (PLAY) не даём засчитать прохождение уровня
     void levelComplete() {
         if (g_bot.mode == BotState::PLAY && g_bot.safeRec) {
@@ -580,27 +686,11 @@ class $modify(MyPlayLayer, PlayLayer) {
             GJBaseGameLayer::handleButton(false, 1, true);
             GJBaseGameLayer::handleButton(false, 1, false);
         }
-
-        // Если при записи активен Practice Mode и произошёл рестарт после смерти —
-        // отбрасываем действия с текущей неудачной попытки и откатываем кадр старта попытки
-        if (g_bot.mode == BotState::RECORD && this->m_isPracticeMode && g_bot.currentFrame > 0) {
-            if (g_bot.attemptStartActionIndex <= g_bot.actions.size()) {
-                g_bot.actions.resize(g_bot.attemptStartActionIndex);
-            }
-            g_bot.currentFrame = g_bot.attemptStartFrame;
-        } else {
-            g_bot.currentFrame = 0;
-            g_bot.attemptStartFrame = 0;
-            g_bot.attemptStartActionIndex = 0;
-        }
+        g_bot.autoBotHolding = false;
+        g_bot.autoBotCooldown = 0;
 
         PlayLayer::resetLevel();
-
-        if (g_bot.mode == BotState::RECORD) {
-            g_bot.attemptStartFrame = g_bot.currentFrame;
-            g_bot.attemptStartActionIndex = g_bot.actions.size();
-        }
-
+        g_bot.currentFrame = 0;
         g_bot.playbackIndex = 0;
         g_bot.triggeredSafeBlock = false;
         applySpeedhackState();
@@ -608,9 +698,11 @@ class $modify(MyPlayLayer, PlayLayer) {
 
     void onQuit() {
         g_bot.speedhackActive = false;
+        g_bot.autoBotHolding = false;
         if (auto scheduler = CCDirector::sharedDirector()->getScheduler()) {
             scheduler->setTimeScale(1.0f);
         }
         PlayLayer::onQuit();
     }
 };
+)
