@@ -26,10 +26,12 @@ struct BotState {
     std::vector<MacroAction> actions;
     size_t playbackIndex = 0;
 
-    // Настройки из вкладки Settings
+    // Настройки в правой панели (без рендера)
     float speedhackValue = 0.50f;
     bool speedhackActive = false;
     int targetFps = 120;
+    bool autoSafeMode = true;
+    bool autoReleaseOnStop = true;
 } g_bot;
 
 // --- ПРИМЕНЕНИЕ СПИДХАКА И FPS ---
@@ -116,175 +118,229 @@ void loadMacro() {
     }
 }
 
-// --- МЕНЮ U2 BOT С ВКЛАДКАМИ (BOT / SETTINGS) ---
+// --- ВСПОМОГАТЕЛЬНЫЕ ПАНЕЛИ В СТИЛЕ СКРИНШОТА ---
+
+CCLayerGradient* createPanelBox(CCSize size, ccColor4B topColor, ccColor4B bottomColor, ccColor4B borderColor = {170, 195, 255, 190}) {
+    auto panel = CCLayerGradient::create(topColor, bottomColor);
+    panel->setContentSize(size);
+    panel->ignoreAnchorPointForPosition(false);
+    panel->setAnchorPoint({0.5f, 0.5f});
+
+    float t = 1.5f;
+    auto topLine = CCLayerColor::create(borderColor, size.width, t);
+    topLine->setPosition({0.f, size.height - t});
+    panel->addChild(topLine);
+
+    auto botLine = CCLayerColor::create(borderColor, size.width, t);
+    botLine->setPosition({0.f, 0.f});
+    panel->addChild(botLine);
+
+    auto leftLine = CCLayerColor::create(borderColor, t, size.height);
+    leftLine->setPosition({0.f, 0.f});
+    panel->addChild(leftLine);
+
+    auto rightLine = CCLayerColor::create(borderColor, t, size.height);
+    rightLine->setPosition({size.width - t, 0.f});
+    panel->addChild(rightLine);
+
+    return panel;
+}
+
+// --- МЕНЮ U2 BOT (ЛЕВАЯ ПАНЕЛЬ MACRO + ПРАВАЯ ПАНЕЛЬ SETTINGS, БЕЗ RENDER) ---
 
 class U2BotPopup : public geode::Popup {
 protected:
-    CCLabelBMFont* m_statusLabel = nullptr;
-    CCLabelBMFont* m_speedLabel = nullptr;
-    CCLabelBMFont* m_fpsLabel = nullptr;
-
-    CCNode* m_botTabNode = nullptr;
-    CCNode* m_settingsTabNode = nullptr;
+    CCLabelBMFont* m_actionsLabel = nullptr;
+    CCLabelBMFont* m_modeLabel = nullptr;
+    CCLabelBMFont* m_speedValueLabel = nullptr;
+    CCLabelBMFont* m_fpsValueLabel = nullptr;
+    CCLabelBMFont* m_safeModeLabel = nullptr;
+    CCLabelBMFont* m_releaseLabel = nullptr;
 
     bool setup() {
         this->setTitle("U2 BOT");
         auto winSize = m_mainLayer->getContentSize();
 
-        auto tabMenu = CCMenu::create();
-        tabMenu->setPosition({0, 0});
-        m_mainLayer->addChild(tabMenu);
+        // Тёмный градиентный фон всего окна
+        auto bgGrad = CCLayerGradient::create({22, 27, 68, 245}, {45, 28, 86, 245});
+        bgGrad->setContentSize({winSize.width - 14.f, winSize.height - 14.f});
+        bgGrad->ignoreAnchorPointForPosition(false);
+        bgGrad->setAnchorPoint({0.5f, 0.5f});
+        bgGrad->setPosition({winSize.width / 2.f, winSize.height / 2.f - 4.f});
+        m_mainLayer->addChild(bgGrad, -1);
 
-        auto botTabSpr = ButtonSprite::create("Bot", "goldFont.fnt", "GJ_button_01.png", 0.8f);
-        botTabSpr->setScale(0.65f);
-        auto botTabBtn = CCMenuItemSpriteExtra::create(botTabSpr, this, menu_selector(U2BotPopup::onTabBot));
-        botTabBtn->setPosition({winSize.width / 2 - 52.f, winSize.height - 42.f});
-        tabMenu->addChild(botTabBtn);
+        float panelW = (winSize.width - 36.f) / 2.f;
+        float panelH = winSize.height - 46.f;
+        float centerY = winSize.height / 2.f - 10.f;
+        float leftX = winSize.width / 2.f - panelW / 2.f - 5.f;
+        float rightX = winSize.width / 2.f + panelW / 2.f + 5.f;
 
-        auto settingsTabSpr = ButtonSprite::create("Settings", "goldFont.fnt", "GJ_button_01.png", 0.8f);
-        settingsTabSpr->setScale(0.65f);
-        auto settingsTabBtn = CCMenuItemSpriteExtra::create(settingsTabSpr, this, menu_selector(U2BotPopup::onTabSettings));
-        settingsTabBtn->setPosition({winSize.width / 2 + 52.f, winSize.height - 42.f});
-        tabMenu->addChild(settingsTabBtn);
+        // --- ЛЕВАЯ ПАНЕЛЬ: MACRO ---
+        auto leftPanel = createPanelBox({panelW, panelH}, {62, 56, 152, 225}, {38, 34, 105, 225});
+        leftPanel->setPosition({leftX, centerY});
+        m_mainLayer->addChild(leftPanel);
 
-        // --- ВКЛАДКА 1: BOT ---
-        m_botTabNode = CCNode::create();
-        m_botTabNode->setContentSize(winSize);
-        m_botTabNode->setPosition({0, 0});
-        m_mainLayer->addChild(m_botTabNode);
+        auto macroTitle = CCLabelBMFont::create("Macro", "goldFont.fnt");
+        macroTitle->setScale(0.62f);
+        macroTitle->setColor({255, 165, 90});
+        macroTitle->setPosition({panelW / 2.f, panelH - 16.f});
+        leftPanel->addChild(macroTitle);
 
-        m_statusLabel = CCLabelBMFont::create("", "goldFont.fnt");
-        m_statusLabel->setScale(0.52f);
-        m_statusLabel->setPosition({winSize.width / 2, winSize.height - 68.f});
-        m_botTabNode->addChild(m_statusLabel);
-        updateStatus();
+        m_actionsLabel = CCLabelBMFont::create("", "chatFont.fnt");
+        m_actionsLabel->setScale(0.62f);
+        m_actionsLabel->setAnchorPoint({0.f, 0.5f});
+        m_actionsLabel->setPosition({12.f, panelH - 18.f});
+        leftPanel->addChild(m_actionsLabel);
 
-        auto botMenu = CCMenu::create();
-        botMenu->setPosition({0, 0});
-        m_botTabNode->addChild(botMenu);
+        m_modeLabel = CCLabelBMFont::create("", "chatFont.fnt");
+        m_modeLabel->setScale(0.58f);
+        m_modeLabel->setAnchorPoint({1.f, 0.5f});
+        m_modeLabel->setColor({180, 220, 255});
+        m_modeLabel->setPosition({panelW - 12.f, panelH - 18.f});
+        leftPanel->addChild(m_modeLabel);
 
-        auto addBotBtn = [&](const char* text, CCPoint pos, SEL_MenuHandler callback) {
+        auto leftMenu = CCMenu::create();
+        leftMenu->setPosition({0.f, 0.f});
+        leftPanel->addChild(leftMenu);
+
+        // Индикаторы-квадратики над Record и Play как на референсе
+        auto recBox = createPanelBox({24.f, 24.f}, {55, 55, 75, 220}, {35, 35, 50, 220}, {210, 215, 235, 220});
+        recBox->setPosition({panelW * 0.28f, panelH * 0.64f});
+        leftPanel->addChild(recBox);
+
+        auto playBox = createPanelBox({24.f, 24.f}, {55, 55, 75, 220}, {35, 35, 50, 220}, {210, 215, 235, 220});
+        playBox->setPosition({panelW * 0.72f, panelH * 0.64f});
+        leftPanel->addChild(playBox);
+
+        auto addLeftBtn = [&](const char* text, CCPoint pos, float scale, SEL_MenuHandler cb) {
             auto spr = ButtonSprite::create(text, "goldFont.fnt", "GJ_button_01.png", 0.8f);
-            spr->setScale(0.72f);
-            auto btn = CCMenuItemSpriteExtra::create(spr, this, callback);
+            spr->setScale(scale);
+            auto btn = CCMenuItemSpriteExtra::create(spr, this, cb);
             btn->setPosition(pos);
-            botMenu->addChild(btn);
+            leftMenu->addChild(btn);
         };
 
-        float centerX = winSize.width / 2;
-        addBotBtn("Record", {centerX - 65.f, 102.f}, menu_selector(U2BotPopup::onRecord));
-        addBotBtn("Play",   {centerX + 65.f, 102.f}, menu_selector(U2BotPopup::onPlay));
-        addBotBtn("Stop",   {centerX,        66.f},  menu_selector(U2BotPopup::onStop));
-        addBotBtn("Save",   {centerX - 65.f, 30.f},  menu_selector(U2BotPopup::onSave));
-        addBotBtn("Load",   {centerX + 65.f, 30.f},  menu_selector(U2BotPopup::onLoad));
+        addLeftBtn("Record", {panelW * 0.28f, panelH * 0.44f}, 0.55f, menu_selector(U2BotPopup::onRecord));
+        addLeftBtn("Play",   {panelW * 0.72f, panelH * 0.44f}, 0.55f, menu_selector(U2BotPopup::onPlay));
 
-        // --- ВКЛАДКА 2: SETTINGS ---
-        m_settingsTabNode = CCNode::create();
-        m_settingsTabNode->setContentSize(winSize);
-        m_settingsTabNode->setPosition({0, 0});
-        m_settingsTabNode->setVisible(false);
-        m_mainLayer->addChild(m_settingsTabNode);
+        addLeftBtn("Save",  {panelW * 0.22f, panelH * 0.20f}, 0.50f, menu_selector(U2BotPopup::onSave));
+        addLeftBtn("Load",  {panelW * 0.50f, panelH * 0.20f}, 0.50f, menu_selector(U2BotPopup::onLoad));
+        addLeftBtn("Clear", {panelW * 0.78f, panelH * 0.20f}, 0.50f, menu_selector(U2BotPopup::onClear));
 
-        auto setMenu = CCMenu::create();
-        setMenu->setPosition({0, 0});
-        m_settingsTabNode->addChild(setMenu);
+        // --- ПРАВАЯ ПАНЕЛЬ: SETTINGS ---
+        auto rightPanel = createPanelBox({panelW, panelH}, {38, 52, 118, 225}, {24, 34, 84, 225});
+        rightPanel->setPosition({rightX, centerY});
+        m_mainLayer->addChild(rightPanel);
 
-        // Speedhack блок
-        m_speedLabel = CCLabelBMFont::create("", "goldFont.fnt");
-        m_speedLabel->setScale(0.55f);
-        m_speedLabel->setPosition({centerX, 104.f});
-        m_settingsTabNode->addChild(m_speedLabel);
+        auto setTitle = CCLabelBMFont::create("Settings", "goldFont.fnt");
+        setTitle->setScale(0.62f);
+        setTitle->setColor({255, 165, 90});
+        setTitle->setPosition({panelW / 2.f, panelH - 16.f});
+        rightPanel->addChild(setTitle);
+
+        auto rightMenu = CCMenu::create();
+        rightMenu->setPosition({0.f, 0.f});
+        rightPanel->addChild(rightMenu);
+
+        // Строка 1: Speedhack (- / значение / +)
+        auto spdTitle = CCLabelBMFont::create("Speedhack:", "chatFont.fnt");
+        spdTitle->setScale(0.60f);
+        spdTitle->setAnchorPoint({0.f, 0.5f});
+        spdTitle->setPosition({14.f, panelH * 0.70f});
+        rightPanel->addChild(spdTitle);
+
+        m_speedValueLabel = CCLabelBMFont::create("", "goldFont.fnt");
+        m_speedValueLabel->setScale(0.46f);
+        m_speedValueLabel->setPosition({panelW * 0.66f, panelH * 0.70f});
+        rightPanel->addChild(m_speedValueLabel);
 
         auto spdMinusSpr = ButtonSprite::create("-", "goldFont.fnt", "GJ_button_01.png", 0.8f);
-        spdMinusSpr->setScale(0.65f);
+        spdMinusSpr->setScale(0.46f);
         auto spdMinusBtn = CCMenuItemSpriteExtra::create(spdMinusSpr, this, menu_selector(U2BotPopup::onSpeedDown));
-        spdMinusBtn->setPosition({centerX - 75.f, 104.f});
-        setMenu->addChild(spdMinusBtn);
+        spdMinusBtn->setPosition({panelW * 0.53f, panelH * 0.70f});
+        rightMenu->addChild(spdMinusBtn);
 
         auto spdPlusSpr = ButtonSprite::create("+", "goldFont.fnt", "GJ_button_01.png", 0.8f);
-        spdPlusSpr->setScale(0.65f);
+        spdPlusSpr->setScale(0.46f);
         auto spdPlusBtn = CCMenuItemSpriteExtra::create(spdPlusSpr, this, menu_selector(U2BotPopup::onSpeedUp));
-        spdPlusBtn->setPosition({centerX + 75.f, 104.f});
-        setMenu->addChild(spdPlusBtn);
+        spdPlusBtn->setPosition({panelW * 0.82f, panelH * 0.70f});
+        rightMenu->addChild(spdPlusBtn);
 
-        // FPS блок
-        m_fpsLabel = CCLabelBMFont::create("", "goldFont.fnt");
-        m_fpsLabel->setScale(0.55f);
-        m_fpsLabel->setPosition({centerX, 54.f});
-        m_settingsTabNode->addChild(m_fpsLabel);
+        // Строка 2: FPS (- / значение / +)
+        auto fpsTitle = CCLabelBMFont::create("Target FPS:", "chatFont.fnt");
+        fpsTitle->setScale(0.60f);
+        fpsTitle->setAnchorPoint({0.f, 0.5f});
+        fpsTitle->setPosition({14.f, panelH * 0.50f});
+        rightPanel->addChild(fpsTitle);
+
+        m_fpsValueLabel = CCLabelBMFont::create("", "goldFont.fnt");
+        m_fpsValueLabel->setScale(0.46f);
+        m_fpsValueLabel->setPosition({panelW * 0.66f, panelH * 0.50f});
+        rightPanel->addChild(m_fpsValueLabel);
 
         auto fpsMinusSpr = ButtonSprite::create("-", "goldFont.fnt", "GJ_button_01.png", 0.8f);
-        fpsMinusSpr->setScale(0.65f);
+        fpsMinusSpr->setScale(0.46f);
         auto fpsMinusBtn = CCMenuItemSpriteExtra::create(fpsMinusSpr, this, menu_selector(U2BotPopup::onFpsDown));
-        fpsMinusBtn->setPosition({centerX - 75.f, 54.f});
-        setMenu->addChild(fpsMinusBtn);
+        fpsMinusBtn->setPosition({panelW * 0.53f, panelH * 0.50f});
+        rightMenu->addChild(fpsMinusBtn);
 
         auto fpsPlusSpr = ButtonSprite::create("+", "goldFont.fnt", "GJ_button_01.png", 0.8f);
-        fpsPlusSpr->setScale(0.65f);
+        fpsPlusSpr->setScale(0.46f);
         auto fpsPlusBtn = CCMenuItemSpriteExtra::create(fpsPlusSpr, this, menu_selector(U2BotPopup::onFpsUp));
-        fpsPlusBtn->setPosition({centerX + 75.f, 54.f});
-        setMenu->addChild(fpsPlusBtn);
+        fpsPlusBtn->setPosition({panelW * 0.82f, panelH * 0.50f});
+        rightMenu->addChild(fpsPlusBtn);
 
-        updateSettingsLabels();
+        // Строка 3: Safe Restart при записи
+        auto safeTitle = CCLabelBMFont::create("Safe Rec:", "chatFont.fnt");
+        safeTitle->setScale(0.60f);
+        safeTitle->setAnchorPoint({0.f, 0.5f});
+        safeTitle->setPosition({14.f, panelH * 0.30f});
+        rightPanel->addChild(safeTitle);
+
+        m_safeModeLabel = CCLabelBMFont::create("", "goldFont.fnt");
+        m_safeModeLabel->setScale(0.45f);
+        auto safeBtn = CCMenuItemSpriteExtra::create(m_safeModeLabel, this, menu_selector(U2BotPopup::onToggleSafeMode));
+        safeBtn->setPosition({panelW * 0.72f, panelH * 0.30f});
+        rightMenu->addChild(safeBtn);
+
+        // Нижние кнопки в правой панели (как Buttons / More Settings на референсе)
+        auto relSpr = ButtonSprite::create("Auto Release", "goldFont.fnt", "GJ_button_01.png", 0.8f);
+        relSpr->setScale(0.46f);
+        auto relBtn = CCMenuItemSpriteExtra::create(relSpr, this, menu_selector(U2BotPopup::onToggleAutoRelease));
+        relBtn->setPosition({panelW * 0.28f, panelH * 0.13f});
+        rightMenu->addChild(relBtn);
+
+        m_releaseLabel = CCLabelBMFont::create("", "chatFont.fnt");
+        m_releaseLabel->setScale(0.55f);
+        m_releaseLabel->setPosition({panelW * 0.72f, panelH * 0.13f});
+        rightPanel->addChild(m_releaseLabel);
+
+        refreshLabels();
         return true;
     }
 
-    void updateStatus() {
-        if (!m_statusLabel) return;
-        std::string status = "Mode: ";
-        if (g_bot.mode == BotState::OFF) status += "OFF";
-        else if (g_bot.mode == BotState::RECORD) status += "REC";
-        else if (g_bot.mode == BotState::PLAY) status += "PLAY";
-
-        status += " | Acts: " + std::to_string(g_bot.actions.size());
-        m_statusLabel->setString(status.c_str());
-    }
-
-    void updateSettingsLabels() {
-        if (m_speedLabel) {
-            m_speedLabel->setString(("Speed: " + formatSpeed(g_bot.speedhackValue)).c_str());
+    void refreshLabels() {
+        if (m_actionsLabel) {
+            m_actionsLabel->setString(("Actions: " + std::to_string(g_bot.actions.size())).c_str());
         }
-        if (m_fpsLabel) {
-            m_fpsLabel->setString(("FPS: " + std::to_string(g_bot.targetFps)).c_str());
+        if (m_modeLabel) {
+            std::string m = "OFF";
+            if (g_bot.mode == BotState::RECORD) m = "REC";
+            else if (g_bot.mode == BotState::PLAY) m = "PLAY";
+            m_modeLabel->setString(m.c_str());
         }
-    }
-
-    void onTabBot(CCObject*) {
-        m_botTabNode->setVisible(true);
-        m_settingsTabNode->setVisible(false);
-        updateStatus();
-    }
-
-    void onTabSettings(CCObject*) {
-        m_botTabNode->setVisible(false);
-        m_settingsTabNode->setVisible(true);
-        updateSettingsLabels();
-    }
-
-    void onSpeedDown(CCObject*) {
-        g_bot.speedhackValue = std::max(0.10f, g_bot.speedhackValue - 0.10f);
-        g_bot.speedhackValue = std::round(g_bot.speedhackValue * 100.f) / 100.f;
-        updateSettingsLabels();
-        applySpeedhackState();
-    }
-
-    void onSpeedUp(CCObject*) {
-        g_bot.speedhackValue = std::min(5.00f, g_bot.speedhackValue + 0.10f);
-        g_bot.speedhackValue = std::round(g_bot.speedhackValue * 100.f) / 100.f;
-        updateSettingsLabels();
-        applySpeedhackState();
-    }
-
-    void onFpsDown(CCObject*) {
-        g_bot.targetFps = std::max(30, g_bot.targetFps - 30);
-        updateSettingsLabels();
-        applyFpsSetting();
-    }
-
-    void onFpsUp(CCObject*) {
-        g_bot.targetFps = std::min(360, g_bot.targetFps + 30);
-        updateSettingsLabels();
-        applyFpsSetting();
+        if (m_speedValueLabel) {
+            m_speedValueLabel->setString(formatSpeed(g_bot.speedhackValue).c_str());
+        }
+        if (m_fpsValueLabel) {
+            m_fpsValueLabel->setString(std::to_string(g_bot.targetFps).c_str());
+        }
+        if (m_safeModeLabel) {
+            m_safeModeLabel->setString(g_bot.autoSafeMode ? "ON" : "OFF");
+        }
+        if (m_releaseLabel) {
+            m_releaseLabel->setString(g_bot.autoReleaseOnStop ? "Rel: ON" : "Rel: OFF");
+        }
     }
 
     void onRecord(CCObject*) {
@@ -292,7 +348,7 @@ protected:
         g_bot.currentFrame = 0;
         g_bot.mode = BotState::RECORD;
         applySpeedhackState();
-        updateStatus();
+        refreshLabels();
         Notification::create("U2 BOT: Запись включена", NotificationIcon::Info)->show();
     }
 
@@ -301,25 +357,64 @@ protected:
         g_bot.currentFrame = 0;
         g_bot.mode = BotState::PLAY;
         applySpeedhackState();
-        updateStatus();
+        refreshLabels();
         Notification::create("U2 BOT: Воспроизведение включено", NotificationIcon::Info)->show();
     }
 
-    void onStop(CCObject*) {
+    void onClear(CCObject*) {
+        g_bot.actions.clear();
+        g_bot.currentFrame = 0;
+        g_bot.playbackIndex = 0;
         g_bot.mode = BotState::OFF;
         g_bot.speedhackActive = false;
         applySpeedhackState();
-        updateStatus();
-        Notification::create("U2 BOT: Остановлено", NotificationIcon::Info)->show();
+        refreshLabels();
+        Notification::create("U2 BOT: Макрос очищен", NotificationIcon::Info)->show();
     }
 
     void onSave(CCObject*) { saveMacro(); }
-    void onLoad(CCObject*) { loadMacro(); updateStatus(); }
+    void onLoad(CCObject*) { loadMacro(); refreshLabels(); }
+
+    void onSpeedDown(CCObject*) {
+        g_bot.speedhackValue = std::max(0.10f, g_bot.speedhackValue - 0.10f);
+        g_bot.speedhackValue = std::round(g_bot.speedhackValue * 100.f) / 100.f;
+        refreshLabels();
+        applySpeedhackState();
+    }
+
+    void onSpeedUp(CCObject*) {
+        g_bot.speedhackValue = std::min(5.00f, g_bot.speedhackValue + 0.10f);
+        g_bot.speedhackValue = std::round(g_bot.speedhackValue * 100.f) / 100.f;
+        refreshLabels();
+        applySpeedhackState();
+    }
+
+    void onFpsDown(CCObject*) {
+        g_bot.targetFps = std::max(30, g_bot.targetFps - 30);
+        refreshLabels();
+        applyFpsSetting();
+    }
+
+    void onFpsUp(CCObject*) {
+        g_bot.targetFps = std::min(360, g_bot.targetFps + 30);
+        refreshLabels();
+        applyFpsSetting();
+    }
+
+    void onToggleSafeMode(CCObject*) {
+        g_bot.autoSafeMode = !g_bot.autoSafeMode;
+        refreshLabels();
+    }
+
+    void onToggleAutoRelease(CCObject*) {
+        g_bot.autoReleaseOnStop = !g_bot.autoReleaseOnStop;
+        refreshLabels();
+    }
 
 public:
     static U2BotPopup* create() {
         auto ret = new U2BotPopup();
-        if (ret && ret->init(290.f, 195.f) && ret->setup()) {
+        if (ret && ret->init(420.f, 235.f) && ret->setup()) {
             ret->autorelease();
             return ret;
         }
@@ -460,11 +555,16 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
 
 class $modify(MyPlayLayer, PlayLayer) {
     void resetLevel() {
+        if (g_bot.autoReleaseOnStop) {
+            GJBaseGameLayer::handleButton(false, 1, true);
+            GJBaseGameLayer::handleButton(false, 1, false);
+        }
+
         PlayLayer::resetLevel();
         g_bot.currentFrame = 0;
         g_bot.playbackIndex = 0;
 
-        if (g_bot.mode == BotState::RECORD) {
+        if (g_bot.mode == BotState::RECORD && !g_bot.autoSafeMode) {
             g_bot.actions.clear();
         }
         applySpeedhackState();
