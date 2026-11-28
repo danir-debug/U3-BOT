@@ -628,16 +628,14 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
         float px = player->getPositionX();
         float py = player->getPositionY();
         bool onGround = player->m_isOnGround;
-        float speedScale = std::clamp(player->m_playerSpeed, 0.75f, 1.65f);
+        float speedScale = std::clamp(player->m_playerSpeed, 0.8f, 1.8f);
 
-        // 1. SHIP / WAVE / SWING: анализ ближайших опасностей сверху и снизу впереди
+        // 1. SHIP / WAVE / SWING: расширенный обзор вперёд и взвешенная оценка опасностей сверху/снизу
         if (mode == GamemodeKind::Ship || mode == GamemodeKind::Wave || mode == GamemodeKind::Swing) {
-            float closestAboveDist = 9999.f;
-            float closestBelowDist = 9999.f;
-            float closestAboveDy = 9999.f;
-            float closestBelowDy = 9999.f;
+            float aboveThreat = 0.f;
+            float belowThreat = 0.f;
 
-            float lookAhead = 82.f * speedScale;
+            float lookAhead = 115.f * speedScale;
 
             for (unsigned int i = 0; i < this->m_objects->count(); ++i) {
                 auto obj = static_cast<GameObject*>(this->m_objects->objectAtIndex(i));
@@ -645,47 +643,43 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
 
                 float ox = obj->getPositionX();
                 float dx = ox - px;
-                if (dx < -8.f || dx > lookAhead) continue;
+                if (dx < -10.f || dx > lookAhead) continue;
 
                 bool isHazard = (obj->m_objectType == GameObjectType::Hazard);
-                bool isBlock = (obj->m_objectType == GameObjectType::Solid && dx < 56.f * speedScale);
+                bool isBlock = (obj->m_objectType == GameObjectType::Solid && dx < 72.f * speedScale);
                 if (!isHazard && !isBlock) continue;
 
                 float oy = obj->getPositionY();
                 float dy = oy - py;
 
-                if (dy >= -6.f && dy < 54.f) {
-                    if (dx < closestAboveDist) {
-                        closestAboveDist = dx;
-                        closestAboveDy = dy;
-                    }
-                } else if (dy < -6.f && dy > -54.f) {
-                    if (dx < closestBelowDist) {
-                        closestBelowDist = dx;
-                        closestBelowDy = -dy;
-                    }
+                float distWeight = 1.f - std::clamp(dx / lookAhead, 0.f, 0.85f);
+
+                if (dy >= -4.f && dy < 68.f) {
+                    float vWeight = 1.f - std::clamp(std::max(0.f, dy) / 68.f, 0.f, 0.8f);
+                    aboveThreat += distWeight * vWeight * (isHazard ? 1.3f : 1.0f);
+                } else if (dy < -4.f && dy > -68.f) {
+                    float vWeight = 1.f - std::clamp(std::abs(dy) / 68.f, 0.f, 0.8f);
+                    belowThreat += distWeight * vWeight * (isHazard ? 1.3f : 1.0f);
                 }
             }
 
             if (mode == GamemodeKind::Wave) {
-                // Волна: точный выбор подъёма/спуска с учётом того, какая сторона ближе к опасности
-                if (closestBelowDist < 65.f * speedScale && closestBelowDy < 34.f &&
-                    (closestAboveDist > closestBelowDist + 10.f || closestAboveDy > 28.f)) {
+                // Волна: поднимаем если снизу угроза сильнее сверху, опускаем если сверху сильнее
+                if (belowThreat > aboveThreat + 0.12f) {
                     releaseInput();
                     g_bot.autoBotHolding = true;
                     g_bot.autoBotHoldTicks = 2;
                     GJBaseGameLayer::handleButton(true, 1, true);
-                } else if (closestAboveDist < 65.f * speedScale && closestAboveDy < 34.f) {
+                } else if (aboveThreat > belowThreat + 0.12f) {
                     releaseInput();
                 } else {
-                    // Без явной опасности рядом: удержание поднимает, отпускание опускает
-                    if (py < 92.f) {
+                    if (py < 95.f) {
                         if (!g_bot.autoBotHolding) {
                             g_bot.autoBotHolding = true;
                             g_bot.autoBotHoldTicks = 2;
                             GJBaseGameLayer::handleButton(true, 1, true);
                         }
-                    } else if (py > 160.f) {
+                    } else if (py > 155.f) {
                         releaseInput();
                     }
                 }
@@ -700,13 +694,12 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
             }
 
             if (mode == GamemodeKind::Swing) {
-                // Свинг: переключаем гравитацию кликом с паузой, чтобы не перекрутить
-                if (closestBelowDist < 64.f * speedScale && closestBelowDy < 32.f) {
-                    pressInput(2, 9);
-                } else if (closestAboveDist < 52.f * speedScale && closestAboveDy < 28.f) {
-                    pressInput(2, 9);
-                } else if (py < 78.f) {
-                    pressInput(2, 11);
+                if (belowThreat > aboveThreat + 0.25f) {
+                    pressInput(2, 8);
+                } else if (aboveThreat > belowThreat + 0.25f) {
+                    pressInput(2, 8);
+                } else if (py < 82.f) {
+                    pressInput(2, 10);
                 }
 
                 if (g_bot.autoBotHolding && g_bot.autoBotHoldTicks > 0) {
@@ -718,8 +711,8 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
                 return;
             }
 
-            // Ship: плавная работа удержанием для поддержания нужной траектории
-            if (closestBelowDist < 72.f * speedScale && closestBelowDy < 38.f) {
+            // Ship: плавное удержание для подъёма, отпускание для спуска
+            if (belowThreat > aboveThreat + 0.10f) {
                 if (!g_bot.autoBotHolding) {
                     g_bot.autoBotHolding = true;
                     g_bot.autoBotHoldTicks = 4;
@@ -727,30 +720,30 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
                 } else {
                     g_bot.autoBotHoldTicks = std::max(g_bot.autoBotHoldTicks, 3);
                 }
-            } else if (closestAboveDist < 68.f * speedScale && closestAboveDy < 34.f) {
+            } else if (aboveThreat > belowThreat + 0.10f) {
                 releaseInput();
             } else {
-                if (py < 88.f) {
+                if (py < 90.f) {
                     if (!g_bot.autoBotHolding) {
                         g_bot.autoBotHolding = true;
                         g_bot.autoBotHoldTicks = 2;
                         GJBaseGameLayer::handleButton(true, 1, true);
                     }
-                } else if (py > 170.f) {
+                } else if (py > 165.f) {
                     releaseInput();
                 }
             }
 
             if (g_bot.autoBotHolding && g_bot.autoBotHoldTicks > 0) {
                 g_bot.autoBotHoldTicks--;
-                if (g_bot.autoBotHoldTicks == 0 && closestBelowDist >= 72.f * speedScale) {
+                if (g_bot.autoBotHoldTicks == 0 && belowThreat <= aboveThreat + 0.10f) {
                     releaseInput();
                 }
             }
             return;
         }
 
-        // 2. CUBE / BALL / UFO / ROBOT: умные нажатия под высоту и режим
+        // 2. CUBE / BALL / UFO / ROBOT
         if (g_bot.autoBotHolding) {
             if (g_bot.autoBotHoldTicks > 0) {
                 g_bot.autoBotHoldTicks--;
@@ -760,7 +753,7 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
         }
 
         float jumpMin = 10.f * speedScale;
-        float jumpMax = 48.f * speedScale;
+        float jumpMax = 56.f * speedScale;
 
         for (unsigned int i = 0; i < this->m_objects->count(); ++i) {
             auto obj = static_cast<GameObject*>(this->m_objects->objectAtIndex(i));
@@ -770,48 +763,47 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
 
             float ox = obj->getPositionX();
             float dx = ox - px;
-            if (dx < -12.f || dx > 85.f) continue;
+            if (dx < -14.f || dx > 95.f * speedScale) continue;
 
             float oy = obj->getPositionY();
             float dy = std::abs(oy - py);
 
-            // Сферы — в воздухе, когда подлетели близко к сфере
+            // Сферы — в воздухе рядом со сферой
             if (isOrbObjectId(obj->m_objectID)) {
-                if (!onGround && dx > -6.f && dx < 28.f * speedScale && dy < 34.f) {
-                    pressInput(2, 7);
+                if (!onGround && dx > -8.f && dx < 36.f * speedScale && dy < 42.f) {
+                    pressInput(2, 6);
                     break;
                 }
                 continue;
             }
 
-            // UFO — подпрыгиваем, если впереди на уровне игрока есть опасность/блок или мы проваливаемся низко
+            // UFO — подпрыгиваем при опасности впереди
             if (mode == GamemodeKind::Ufo) {
-                bool hazardAhead = (obj->m_objectType == GameObjectType::Hazard && dx >= 8.f && dx <= 46.f * speedScale && dy < 32.f);
-                bool blockAhead = (obj->m_objectType == GameObjectType::Solid && dx >= 8.f && dx <= 44.f * speedScale && oy > py - 6.f && oy < py + 32.f);
+                bool hazardAhead = (obj->m_objectType == GameObjectType::Hazard && dx >= 8.f && dx <= 54.f * speedScale && dy < 38.f);
+                bool blockAhead = (obj->m_objectType == GameObjectType::Solid && dx >= 8.f && dx <= 52.f * speedScale && oy > py - 6.f && oy < py + 36.f);
                 if (hazardAhead || blockAhead) {
-                    pressInput(2, 9);
+                    pressInput(2, 8);
                     break;
                 }
                 continue;
             }
 
-            // Cube / Ball / Robot — прыжок/переворот только когда стоим на поверхности
+            // Cube / Ball / Robot — прыжок на земле
             if (!onGround) continue;
 
             if (obj->m_objectType == GameObjectType::Hazard &&
-                dx >= jumpMin && dx <= jumpMax && dy < 28.f) {
+                dx >= jumpMin && dx <= jumpMax && dy < 34.f) {
                 int hold = (mode == GamemodeKind::Robot) ? 5 : 2;
-                pressInput(hold, 8);
+                pressInput(hold, 7);
                 break;
             }
 
             if (obj->m_objectType == GameObjectType::Solid &&
                 dx >= jumpMin && dx <= jumpMax &&
-                oy > py - 4.f && oy < py + 34.f) {
-                // Если ступень повыше — даём чуть дольше удержания (особенно для робота и куба)
+                oy > py - 4.f && oy < py + 38.f) {
                 bool highStep = (oy - py) > 16.f;
                 int hold = (mode == GamemodeKind::Robot) ? (highStep ? 7 : 4) : (highStep ? 4 : 2);
-                pressInput(hold, 8);
+                pressInput(hold, 7);
                 break;
             }
         }
