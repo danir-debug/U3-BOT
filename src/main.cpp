@@ -20,6 +20,16 @@ struct MacroAction {
     bool isPlayer1;
 };
 
+enum class GamemodeKind {
+    Cube,
+    Ship,
+    Ball,
+    Ufo,
+    Wave,
+    Robot,
+    Swing
+};
+
 struct BotState {
     enum Mode { OFF, RECORD, PLAY } mode = OFF;
     int currentFrame = 0;
@@ -41,6 +51,7 @@ struct BotState {
     bool autoBotHolding = false;
     int autoBotHoldTicks = 0;
     int autoBotCooldown = 0;
+    GamemodeKind lastGamemode = GamemodeKind::Cube;
 } g_bot;
 
 // --- ПРИМЕНЕНИЕ СПИДХАКА И FPS ---
@@ -171,7 +182,6 @@ protected:
         this->setTitle("U2 BOT");
         auto winSize = m_mainLayer->getContentSize();
 
-        // Единый глубокий графитовый фон
         auto bg = CCLayerColor::create({16, 19, 26, 248}, winSize.width - 12.f, winSize.height - 12.f);
         bg->ignoreAnchorPointForPosition(false);
         bg->setAnchorPoint({0.5f, 0.5f});
@@ -246,7 +256,6 @@ protected:
         rightMenu->setPosition({0.f, 0.f});
         rightCard->addChild(rightMenu);
 
-        // Speedhack
         auto spdLbl = CCLabelBMFont::create("Speedhack", "chatFont.fnt");
         spdLbl->setScale(0.58f);
         spdLbl->setAnchorPoint({0.f, 0.5f});
@@ -261,7 +270,6 @@ protected:
         mkBtn(rightMenu, "-", {colW * 0.54f, colH * 0.75f}, 0.42f, menu_selector(U2BotPopup::onSpeedDown));
         mkBtn(rightMenu, "+", {colW * 0.82f, colH * 0.75f}, 0.42f, menu_selector(U2BotPopup::onSpeedUp));
 
-        // FPS
         auto fpsLbl = CCLabelBMFont::create("FPS Cap", "chatFont.fnt");
         fpsLbl->setScale(0.58f);
         fpsLbl->setAnchorPoint({0.f, 0.5f});
@@ -276,7 +284,6 @@ protected:
         mkBtn(rightMenu, "-", {colW * 0.54f, colH * 0.57f}, 0.42f, menu_selector(U2BotPopup::onFpsDown));
         mkBtn(rightMenu, "+", {colW * 0.82f, colH * 0.57f}, 0.42f, menu_selector(U2BotPopup::onFpsUp));
 
-        // Safe Rec & Auto Release
         m_safeBtnSpr = ButtonSprite::create(
             g_bot.safeRec ? "Safe: ON" : "Safe: OFF",
             "goldFont.fnt",
@@ -299,7 +306,6 @@ protected:
         relBtn->setPosition({colW * 0.73f, colH * 0.36f});
         rightMenu->addChild(relBtn);
 
-        // Auto-Bot (test)
         m_autoBotBtnSpr = ButtonSprite::create(
             g_bot.autoBotTest ? "Auto-Bot (test): ON" : "Auto-Bot (test): OFF",
             "goldFont.fnt",
@@ -492,7 +498,7 @@ class $modify(MyPauseLayer, PauseLayer) {
     }
 };
 
-// --- ХУКИ НА ИГРУ + РАБОЧАЯ КНОПКА ЧАСОВ ПРИ ЗАПИСИ + AUTO-BOT (TEST) ---
+// --- ХУКИ НА ИГРУ + РАБОЧАЯ КНОПКА ЧАСОВ ПРИ ЗАПИСИ + УЛУЧШЕННЫЙ AUTO-BOT ---
 
 class $modify(MyGameLayer, GJBaseGameLayer) {
     struct Fields {
@@ -569,20 +575,36 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
         return id == 35 || id == 84 || id == 141 || id == 1022 || id == 1332 || id == 1704 || id == 1751;
     }
 
-    void setHoldState(bool down, int holdTicks = 0, int cooldownTicks = 0) {
-        if (down) {
-            if (!g_bot.autoBotHolding && g_bot.autoBotCooldown == 0) {
-                g_bot.autoBotHolding = true;
-                g_bot.autoBotHoldTicks = holdTicks;
-                g_bot.autoBotCooldown = cooldownTicks;
-                GJBaseGameLayer::handleButton(true, 1, true);
-            }
-        } else {
-            if (g_bot.autoBotHolding) {
-                g_bot.autoBotHolding = false;
-                g_bot.autoBotHoldTicks = 0;
-                GJBaseGameLayer::handleButton(false, 1, true);
-            }
+    static bool isPadType(GameObjectType t) {
+        return t == GameObjectType::YellowJumpPad ||
+               t == GameObjectType::PinkJumpPad ||
+               t == GameObjectType::RedJumpPad;
+    }
+
+    static GamemodeKind detectGamemode(PlayerObject* player) {
+        if (!player) return GamemodeKind::Cube;
+        if (player->m_isShip) return GamemodeKind::Ship;
+        if (player->m_isDart) return GamemodeKind::Wave;
+        if (player->m_isBird) return GamemodeKind::Ufo;
+        if (player->m_isBall) return GamemodeKind::Ball;
+        if (player->m_isSwing) return GamemodeKind::Swing;
+        return GamemodeKind::Cube;
+    }
+
+    void pressInput(int holdTicks, int cooldownTicks) {
+        if (!g_bot.autoBotHolding && g_bot.autoBotCooldown == 0) {
+            g_bot.autoBotHolding = true;
+            g_bot.autoBotHoldTicks = std::max(1, holdTicks);
+            g_bot.autoBotCooldown = std::max(1, cooldownTicks);
+            GJBaseGameLayer::handleButton(true, 1, true);
+        }
+    }
+
+    void releaseInput() {
+        if (g_bot.autoBotHolding) {
+            g_bot.autoBotHolding = false;
+            g_bot.autoBotHoldTicks = 0;
+            GJBaseGameLayer::handleButton(false, 1, true);
         }
     }
 
@@ -596,20 +618,26 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
         auto player = this->m_player1;
         if (!player || !this->m_objects) return;
 
+        GamemodeKind mode = detectGamemode(player);
+        if (mode != g_bot.lastGamemode) {
+            g_bot.lastGamemode = mode;
+            releaseInput();
+            g_bot.autoBotCooldown = 2;
+        }
+
         float px = player->getPositionX();
         float py = player->getPositionY();
         bool onGround = player->m_isOnGround;
-        float speedScale = std::clamp(player->m_playerSpeed, 0.7f, 1.6f);
+        float speedScale = std::clamp(player->m_playerSpeed, 0.75f, 1.65f);
 
-        bool isShip = player->m_isShip;
-        bool isBird = player->m_isBird;
-        bool isDart = player->m_isDart;
+        // 1. SHIP / WAVE / SWING: анализ ближайших опасностей сверху и снизу впереди
+        if (mode == GamemodeKind::Ship || mode == GamemodeKind::Wave || mode == GamemodeKind::Swing) {
+            float closestAboveDist = 9999.f;
+            float closestBelowDist = 9999.f;
+            float closestAboveDy = 9999.f;
+            float closestBelowDy = 9999.f;
 
-        // Для корабля / волны / НЛО — регулируем удержание по высоте и близости препятствий
-        if (isShip || isDart) {
-            bool dangerAbove = false;
-            bool dangerBelow = false;
-            bool obstacleAhead = false;
+            float lookAhead = 82.f * speedScale;
 
             for (unsigned int i = 0; i < this->m_objects->count(); ++i) {
                 auto obj = static_cast<GameObject*>(this->m_objects->objectAtIndex(i));
@@ -617,98 +645,173 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
 
                 float ox = obj->getPositionX();
                 float dx = ox - px;
-                if (dx < -10.f || dx > 75.f * speedScale) continue;
+                if (dx < -8.f || dx > lookAhead) continue;
+
+                bool isHazard = (obj->m_objectType == GameObjectType::Hazard);
+                bool isBlock = (obj->m_objectType == GameObjectType::Solid && dx < 56.f * speedScale);
+                if (!isHazard && !isBlock) continue;
 
                 float oy = obj->getPositionY();
                 float dy = oy - py;
 
-                if (obj->m_objectType == GameObjectType::Hazard && std::abs(dy) < 34.f) {
-                    obstacleAhead = true;
-                    if (dy < 0.f) dangerBelow = true;
-                    else dangerAbove = true;
-                } else if (obj->m_objectType == GameObjectType::Solid && dx < 45.f * speedScale && std::abs(dy) < 28.f) {
-                    obstacleAhead = true;
-                    if (dy < 0.f) dangerBelow = true;
-                    else dangerAbove = true;
+                if (dy >= -6.f && dy < 54.f) {
+                    if (dx < closestAboveDist) {
+                        closestAboveDist = dx;
+                        closestAboveDy = dy;
+                    }
+                } else if (dy < -6.f && dy > -54.f) {
+                    if (dx < closestBelowDist) {
+                        closestBelowDist = dx;
+                        closestBelowDy = -dy;
+                    }
                 }
             }
 
-            if (dangerBelow && !dangerAbove) {
-                setHoldState(true, 3, 1);
-            } else if (dangerAbove && !dangerBelow) {
-                setHoldState(false);
-            } else if (!obstacleAhead) {
-                // Мягкое выравнивание к средней высоте коридора
-                if (py < 95.f) {
-                    setHoldState(true, 2, 2);
-                } else if (py > 165.f) {
-                    setHoldState(false);
+            if (mode == GamemodeKind::Wave) {
+                // Волна: точный выбор подъёма/спуска с учётом того, какая сторона ближе к опасности
+                if (closestBelowDist < 65.f * speedScale && closestBelowDy < 34.f &&
+                    (closestAboveDist > closestBelowDist + 10.f || closestAboveDy > 28.f)) {
+                    releaseInput();
+                    g_bot.autoBotHolding = true;
+                    g_bot.autoBotHoldTicks = 2;
+                    GJBaseGameLayer::handleButton(true, 1, true);
+                } else if (closestAboveDist < 65.f * speedScale && closestAboveDy < 34.f) {
+                    releaseInput();
+                } else {
+                    // Без явной опасности рядом: удержание поднимает, отпускание опускает
+                    if (py < 92.f) {
+                        if (!g_bot.autoBotHolding) {
+                            g_bot.autoBotHolding = true;
+                            g_bot.autoBotHoldTicks = 2;
+                            GJBaseGameLayer::handleButton(true, 1, true);
+                        }
+                    } else if (py > 160.f) {
+                        releaseInput();
+                    }
+                }
+
+                if (g_bot.autoBotHolding && g_bot.autoBotHoldTicks > 0) {
+                    g_bot.autoBotHoldTicks--;
+                    if (g_bot.autoBotHoldTicks == 0) {
+                        releaseInput();
+                    }
+                }
+                return;
+            }
+
+            if (mode == GamemodeKind::Swing) {
+                // Свинг: переключаем гравитацию кликом с паузой, чтобы не перекрутить
+                if (closestBelowDist < 64.f * speedScale && closestBelowDy < 32.f) {
+                    pressInput(2, 9);
+                } else if (closestAboveDist < 52.f * speedScale && closestAboveDy < 28.f) {
+                    pressInput(2, 9);
+                } else if (py < 78.f) {
+                    pressInput(2, 11);
+                }
+
+                if (g_bot.autoBotHolding && g_bot.autoBotHoldTicks > 0) {
+                    g_bot.autoBotHoldTicks--;
+                    if (g_bot.autoBotHoldTicks == 0) {
+                        releaseInput();
+                    }
+                }
+                return;
+            }
+
+            // Ship: плавная работа удержанием для поддержания нужной траектории
+            if (closestBelowDist < 72.f * speedScale && closestBelowDy < 38.f) {
+                if (!g_bot.autoBotHolding) {
+                    g_bot.autoBotHolding = true;
+                    g_bot.autoBotHoldTicks = 4;
+                    GJBaseGameLayer::handleButton(true, 1, true);
+                } else {
+                    g_bot.autoBotHoldTicks = std::max(g_bot.autoBotHoldTicks, 3);
+                }
+            } else if (closestAboveDist < 68.f * speedScale && closestAboveDy < 34.f) {
+                releaseInput();
+            } else {
+                if (py < 88.f) {
+                    if (!g_bot.autoBotHolding) {
+                        g_bot.autoBotHolding = true;
+                        g_bot.autoBotHoldTicks = 2;
+                        GJBaseGameLayer::handleButton(true, 1, true);
+                    }
+                } else if (py > 170.f) {
+                    releaseInput();
                 }
             }
 
             if (g_bot.autoBotHolding && g_bot.autoBotHoldTicks > 0) {
                 g_bot.autoBotHoldTicks--;
-                if (g_bot.autoBotHoldTicks == 0) {
-                    setHoldState(false);
+                if (g_bot.autoBotHoldTicks == 0 && closestBelowDist >= 72.f * speedScale) {
+                    releaseInput();
                 }
             }
             return;
         }
 
-        // Отработка таймера короткого тапа для куба / шара / НЛО / робота
+        // 2. CUBE / BALL / UFO / ROBOT: умные нажатия под высоту и режим
         if (g_bot.autoBotHolding) {
             if (g_bot.autoBotHoldTicks > 0) {
                 g_bot.autoBotHoldTicks--;
             } else {
-                setHoldState(false);
+                releaseInput();
             }
         }
 
         float jumpMin = 10.f * speedScale;
-        float jumpMax = 46.f * speedScale;
+        float jumpMax = 48.f * speedScale;
 
         for (unsigned int i = 0; i < this->m_objects->count(); ++i) {
             auto obj = static_cast<GameObject*>(this->m_objects->objectAtIndex(i));
             if (!obj) continue;
 
+            if (isPadType(obj->m_objectType)) continue;
+
             float ox = obj->getPositionX();
             float dx = ox - px;
-            if (dx < -12.f || dx > 80.f) continue;
+            if (dx < -12.f || dx > 85.f) continue;
 
             float oy = obj->getPositionY();
             float dy = std::abs(oy - py);
 
-            // Сферы: жмем только в воздухе рядом со сферой
+            // Сферы — в воздухе, когда подлетели близко к сфере
             if (isOrbObjectId(obj->m_objectID)) {
-                if (!onGround && dx > -6.f && dx < 28.f * speedScale && dy < 32.f) {
-                    setHoldState(true, 2, 7);
+                if (!onGround && dx > -6.f && dx < 28.f * speedScale && dy < 34.f) {
+                    pressInput(2, 7);
                     break;
                 }
                 continue;
             }
 
-            // Для НЛО можно подпрыгивать и в воздухе с паузой
-            if (isBird) {
-                if (dx >= jumpMin && dx <= jumpMax && dy < 34.f) {
-                    setHoldState(true, 2, 10);
+            // UFO — подпрыгиваем, если впереди на уровне игрока есть опасность/блок или мы проваливаемся низко
+            if (mode == GamemodeKind::Ufo) {
+                bool hazardAhead = (obj->m_objectType == GameObjectType::Hazard && dx >= 8.f && dx <= 46.f * speedScale && dy < 32.f);
+                bool blockAhead = (obj->m_objectType == GameObjectType::Solid && dx >= 8.f && dx <= 44.f * speedScale && oy > py - 6.f && oy < py + 32.f);
+                if (hazardAhead || blockAhead) {
+                    pressInput(2, 9);
                     break;
                 }
                 continue;
             }
 
-            // Куб / шар / робот: прыжок/переворот только на земле
+            // Cube / Ball / Robot — прыжок/переворот только когда стоим на поверхности
             if (!onGround) continue;
 
             if (obj->m_objectType == GameObjectType::Hazard &&
                 dx >= jumpMin && dx <= jumpMax && dy < 28.f) {
-                setHoldState(true, 2, 8);
+                int hold = (mode == GamemodeKind::Robot) ? 5 : 2;
+                pressInput(hold, 8);
                 break;
             }
 
             if (obj->m_objectType == GameObjectType::Solid &&
                 dx >= jumpMin && dx <= jumpMax &&
-                oy > py - 4.f && oy < py + 30.f) {
-                setHoldState(true, 2, 8);
+                oy > py - 4.f && oy < py + 34.f) {
+                // Если ступень повыше — даём чуть дольше удержания (особенно для робота и куба)
+                bool highStep = (oy - py) > 16.f;
+                int hold = (mode == GamemodeKind::Robot) ? (highStep ? 7 : 4) : (highStep ? 4 : 2);
+                pressInput(hold, 8);
                 break;
             }
         }
@@ -748,12 +851,10 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
 };
 
 class $modify(MyPlayLayer, PlayLayer) {
-    // Не реагируем на смерть бота: не сбрасываем и не прерываем запись/состояние
     void destroyPlayer(PlayerObject* p0, GameObject* p1) {
         PlayLayer::destroyPlayer(p0, p1);
     }
 
-    // При включённом Safe Rec во время запуска макроса (PLAY) не даём засчитать прохождение уровня
     void levelComplete() {
         if (g_bot.mode == BotState::PLAY && g_bot.safeRec) {
             if (!g_bot.triggeredSafeBlock) {
@@ -774,6 +875,7 @@ class $modify(MyPlayLayer, PlayLayer) {
         g_bot.autoBotHolding = false;
         g_bot.autoBotHoldTicks = 0;
         g_bot.autoBotCooldown = 0;
+        g_bot.lastGamemode = GamemodeKind::Cube;
 
         PlayLayer::resetLevel();
         g_bot.currentFrame = 0;
