@@ -30,19 +30,19 @@ std::filesystem::path getMacroPath() {
 }
 
 void saveMacro() {
-    matjson::Array arr;
+    auto arr = matjson::Value::array();
     for (const auto& act : g_bot.actions) {
-        matjson::Object obj;
+        auto obj = matjson::Value::object();
         obj["f"] = act.frame;
         obj["d"] = act.down;
         obj["b"] = act.button;
         obj["p1"] = act.isPlayer1;
-        arr.push_back(obj);
+        arr.push(obj);
     }
 
     std::ofstream file(getMacroPath());
     if (file.is_open()) {
-        file << matjson::Value(arr).dump();
+        file << arr.dump();
         file.close();
         Notification::create("U2 BOT: Макрос сохранен!", NotificationIcon::Success)->show();
     } else {
@@ -85,7 +85,7 @@ class U2BotPopup : public geode::Popup {
 protected:
     CCLabelBMFont* m_statusLabel = nullptr;
 
-    bool setup() override {
+    bool setup() {
         this->setTitle("U2 BOT");
 
         auto winSize = m_mainLayer->getContentSize();
@@ -156,7 +156,7 @@ protected:
 public:
     static U2BotPopup* create() {
         auto ret = new U2BotPopup();
-        if (ret && ret->init(280.f, 180.f)) {
+        if (ret && ret->init(280.f, 180.f) && ret->setup()) {
             ret->autorelease();
             return ret;
         }
