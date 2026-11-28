@@ -1,6 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/PauseLayer.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <fstream>
 #include <vector>
@@ -165,74 +166,36 @@ public:
     }
 };
 
-// --- ПЛАВАЮЩАЯ КНОПКА (DRAGGABLE) ---
+// --- КНОПКА В МЕНЮ ПАУЗЫ ---
 
-class FloatingButton : public CCLayer {
-protected:
-    CCSprite* m_sprite = nullptr;
-    bool m_isDragging = false;
-    CCPoint m_touchStartPos;
-    CCPoint m_btnStartPos;
-
-    bool init() override {
-        if (!CCLayer::init()) return false;
-
-        m_sprite = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png");
-        m_sprite->setScale(0.75f);
-        m_sprite->setOpacity(180);
+class $modify(MyPauseLayer, PauseLayer) {
+    void customSetup() {
+        PauseLayer::customSetup();
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
-        m_sprite->setPosition({45.f, winSize.height / 2});
-        this->addChild(m_sprite);
 
-        this->setTouchEnabled(true);
-        this->setTouchMode(kCCTouchesOneByOne);
-        this->setTouchPriority(-500);
+        auto spr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png");
+        spr->setScale(0.75f);
 
-        return true;
+        auto btn = CCMenuItemSpriteExtra::create(
+            spr,
+            this,
+            menu_selector(MyPauseLayer::onOpenBot)
+        );
+
+        auto menu = CCMenu::create();
+        menu->setPosition({0, 0});
+        // Ставим снизу справа, чтобы не мешала боковым и центральным кнопкам паузы
+        btn->setPosition({winSize.width - 42.f, 42.f});
+        menu->addChild(btn);
+        menu->setZOrder(20);
+        this->addChild(menu);
     }
 
-    void registerWithTouchDispatcher() override {
-        CCDirector::sharedDirector()->getTouchDispatcher()->addTargetedDelegate(this, -500, true);
-    }
-
-    bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
-        CCPoint touchPos = touch->getLocation();
-        if (m_sprite->boundingBox().containsPoint(touchPos)) {
-            m_touchStartPos = touchPos;
-            m_btnStartPos = m_sprite->getPosition();
-            m_isDragging = false;
-            m_sprite->setOpacity(255);
-            return true;
+    void onOpenBot(CCObject*) {
+        if (auto popup = U2BotPopup::create()) {
+            popup->show();
         }
-        return false;
-    }
-
-    void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
-        CCPoint touchPos = touch->getLocation();
-        if (ccpDistance(touchPos, m_touchStartPos) > 6.f) {
-            m_isDragging = true;
-            CCPoint delta = touchPos - m_touchStartPos;
-            m_sprite->setPosition(m_btnStartPos + delta);
-        }
-    }
-
-    void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
-        m_sprite->setOpacity(180);
-        if (!m_isDragging) {
-            U2BotPopup::create()->show();
-        }
-    }
-
-public:
-    static FloatingButton* create() {
-        auto ret = new FloatingButton();
-        if (ret && ret->init()) {
-            ret->autorelease();
-            return ret;
-        }
-        CC_SAFE_DELETE(ret);
-        return nullptr;
     }
 };
 
@@ -266,16 +229,6 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
 };
 
 class $modify(MyPlayLayer, PlayLayer) {
-    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
-        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) return false;
-
-        auto floatBtn = FloatingButton::create();
-        floatBtn->setZOrder(999);
-        this->addChild(floatBtn);
-
-        return true;
-    }
-
     void resetLevel() {
         PlayLayer::resetLevel();
         g_bot.currentFrame = 0;
