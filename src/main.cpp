@@ -39,6 +39,7 @@ struct BotState {
     // Auto-Bot (test): самостоятельное прохождение уровня
     bool autoBotTest = false;
     bool autoBotHolding = false;
+    int autoBotHoldTicks = 0;
     int autoBotCooldown = 0;
 } g_bot;
 
@@ -363,6 +364,7 @@ protected:
         g_bot.mode = BotState::OFF;
         g_bot.speedhackActive = false;
         g_bot.autoBotHolding = false;
+        g_bot.autoBotHoldTicks = 0;
         applySpeedhackState();
         refreshUI();
         Notification::create("U2 BOT: Остановлено", NotificationIcon::Info)->show();
@@ -376,6 +378,7 @@ protected:
         g_bot.mode = BotState::OFF;
         g_bot.speedhackActive = false;
         g_bot.autoBotHolding = false;
+        g_bot.autoBotHoldTicks = 0;
         applySpeedhackState();
         refreshUI();
         Notification::create("U2 BOT: Очищено", NotificationIcon::Info)->show();
@@ -431,8 +434,10 @@ protected:
     void onToggleAutoBot(CCObject*) {
         g_bot.autoBotTest = !g_bot.autoBotTest;
         g_bot.autoBotCooldown = 0;
+        g_bot.autoBotHoldTicks = 0;
         if (!g_bot.autoBotTest && g_bot.autoBotHolding) {
             g_bot.autoBotHolding = false;
+            GJBaseGameLayer::handleButton(false, 1, true);
         }
         refreshUI();
         Notification::create(
@@ -562,7 +567,16 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
         return id == 35 || id == 84 || id == 141 || id == 1022 || id == 1332 || id == 1704 || id == 1751;
     }
 
-    // Простой эвристический авто-пилот для теста: смотрит на объекты впереди по X и Y
+    void triggerShortTap(int holdTicks, int cooldownTicks) {
+        if (!g_bot.autoBotHolding && g_bot.autoBotCooldown == 0) {
+            g_bot.autoBotHolding = true;
+            g_bot.autoBotHoldTicks = holdTicks;
+            g_bot.autoBotCooldown = cooldownTicks;
+            GJBaseGameLayer::handleButton(true, 1, true);
+        }
+    }
+
+    // Более точный авто-пилот для теста: учитывает землю, скорость игрока и дистанцию до шипов/ступеней/сфер
     void runAutoBotStep() {
         if (!g_bot.autoBotTest || g_bot.mode == BotState::PLAY) return;
 
@@ -570,59 +584,61 @@ class $modify(MyGameLayer, GJBaseGameLayer) {
             g_bot.autoBotCooldown--;
         }
 
-        auto player = this->m_player1;
-        if (!player) return;
-
-        float px = player->getPositionX();
-        float py = player->getPositionY();
-
-        bool shouldPress = false;
-
-        if (this->m_objects) {
-            for (unsigned int i = 0; i < this->m_objects->count(); ++i) {
-                auto obj = static_cast<GameObject*>(this->m_objects->objectAtIndex(i));
-                if (!obj) continue;
-
-                float ox = obj->getPositionX();
-                float dx = ox - px;
-                if (dx < -10.f || dx > 95.f) continue;
-
-                float oy = obj->getPositionY();
-                float dy = std::abs(oy - py);
-
-                // Шипы / пилы / опасные объекты близко впереди на уровне игрока
-                if (obj->m_objectType == GameObjectType::Hazard && dx > 5.f && dx < 62.f && dy < 38.f) {
-                    shouldPress = true;
-                    break;
-                }
-
-                // Батуты и сферы по ID объекта
-                if (obj->m_objectType == GameObjectType::YellowJumpPad ||
-                    obj->m_objectType == GameObjectType::PinkJumpPad ||
-                    obj->m_objectType == GameObjectType::RedJumpPad ||
-                    isOrbObjectId(obj->m_objectID)) {
-                    if (dx > -6.f && dx < 42.f && dy < 44.f) {
-                        shouldPress = true;
-                        break;
-                    }
-                }
-
-                // Высокие блоки/ступени впереди, требующие прыжка
-                if (obj->m_objectType == GameObjectType::Solid && dx > 8.f && dx < 54.f &&
-                    oy > py - 8.f && oy < py + 34.f) {
-                    shouldPress = true;
-                    break;
-                }
+        if (g_bot.autoBotHolding) {
+            if (g_bot.autoBotHoldTicks > 0) {
+                g_bot.autoBotHoldTicks--;
+            } else {
+                g_bot.autoBotHolding = false;
+                GJBaseGameLayer::handleButton(false, 1, true);
             }
         }
 
-        if (shouldPress && !g_bot.autoBotHolding && g_bot.autoBotCooldown == 0) {
-            g_bot.autoBotHolding = true;
-            g_bot.autoBotCooldown = 4;
-            GJBaseGameLayer::handleButton(true, 1, true);
-        } else if (!shouldPress && g_bot.autoBotHolding) {
-            g_bot.autoBotHolding = false;
-            GJBaseGameLayer::handleButton(false, 1, true);
+        auto player = this->m_player1;
+        if (!player || !this->m_objects) return;
+
+        float px = player->getPositionX();
+        float py = player->getPositionY();
+        bool onGround = player->m_isOnGround;
+        float speedScale = std::clamp(player->m_playerSpeed, 0.7f, 1.6f);
+
+        float jumpLookMin = 12.f * speedScale;
+        float jumpLookMax = 44.f * speedScale;
+
+        for (unsigned int i = 0; i < this->m_objects->count(); ++i) {
+            auto obj = static_cast<GameObject*>(this->m_objects->objectAtIndex(i));
+            if (!obj) continue;
+
+            float ox = obj->getPositionX();
+            float dx = ox - px;
+            if (dx < -12.f || dx > 75.f) continue;
+
+            float oy = obj->getPositionY();
+            float dy = std::abs(oy - py);
+
+            // Сферы: жмем только когда рядом по X/Y и не на самой земле
+            if (isOrbObjectId(obj->m_objectID)) {
+                if (!onGround && dx > -8.f && dx < 28.f * speedScale && dy < 32.f) {
+                    triggerShortTap(2, 6);
+                    break;
+                }
+                continue;
+            }
+
+            // Прыжок через шипы / пилы / блоки — только когда игрок на земле и объект в оптимальной точке
+            if (!onGround) continue;
+
+            if (obj->m_objectType == GameObjectType::Hazard &&
+                dx >= jumpLookMin && dx <= jumpLookMax && dy < 28.f) {
+                triggerShortTap(2, 8);
+                break;
+            }
+
+            if (obj->m_objectType == GameObjectType::Solid &&
+                dx >= jumpLookMin && dx <= jumpLookMax &&
+                oy > py - 4.f && oy < py + 28.f) {
+                triggerShortTap(2, 8);
+                break;
+            }
         }
     }
 
@@ -679,11 +695,12 @@ class $modify(MyPlayLayer, PlayLayer) {
     }
 
     void resetLevel() {
-        if (g_bot.autoRelease) {
+        if (g_bot.autoRelease || g_bot.autoBotHolding) {
             GJBaseGameLayer::handleButton(false, 1, true);
             GJBaseGameLayer::handleButton(false, 1, false);
         }
         g_bot.autoBotHolding = false;
+        g_bot.autoBotHoldTicks = 0;
         g_bot.autoBotCooldown = 0;
 
         PlayLayer::resetLevel();
@@ -696,6 +713,7 @@ class $modify(MyPlayLayer, PlayLayer) {
     void onQuit() {
         g_bot.speedhackActive = false;
         g_bot.autoBotHolding = false;
+        g_bot.autoBotHoldTicks = 0;
         if (auto scheduler = CCDirector::sharedDirector()->getScheduler()) {
             scheduler->setTimeScale(1.0f);
         }
